@@ -53,18 +53,6 @@ commands:
             echo `git describe --tags --abbrev=0`
             echo 'export LAST_TAG=`git describe --tags --abbrev=0`' >> $BASH_ENV
 
-  # Reset HEAD to a tag
-  reset-to-tag:
-    parameters:
-      tag:
-        description: The tag to reset to
-        type: string
-    steps:
-      - run:
-          name: Reset to tag
-          command: |
-            git reset --hard <<parameters.tag>>
-
   # Build for multiarch and push
   buildx-push:
     parameters:
@@ -134,25 +122,6 @@ jobs:
       - buildx-push:
           tag: $TAG
 
-  # Refresh the last release docker image
-  refresh-release:
-    docker:
-      - image: cimg/base:2026.11@sha256:4e57f523172e8f5bbf9cb57393b80c964ac0e6c75ee70ebd8c980d11bb503c01
-        auth:
-          username: $DOCKERHUB_USER
-          password: $DOCKERHUB_PASS
-    resource_class: small
-    steps:
-      - checkout
-      - setup_remote_docker:
-          version: <<pipeline.parameters.docker-version>>
-      - dockerhub-login
-      - get-last-tag
-      - reset-to-tag:
-          tag: $LAST_TAG
-      - buildx-push:
-          tag: $LAST_TAG
-
   # Create GitHub release
   create-release:
     docker:
@@ -173,12 +142,7 @@ jobs:
 
 workflows:
   # Build pushes on branches and tags
-  # Don't run for scheduled pipelines
   build:
-    when:
-      not:
-        and:
-          - equal: [ scheduled_pipeline, << pipeline.trigger_source >> ]
     jobs:
       - build-and-push:
           context:
@@ -190,12 +154,8 @@ workflows:
               only: /.*/ # Include all tags
 
   # Create a new GitHub release
-  # Run only for pushes on main and don't run for scheduled pipelines
+  # Run only for pushes on main
   release:
-    when:
-      not:
-        and:
-          - equal: [ scheduled_pipeline, << pipeline.trigger_source >> ]
     jobs:
       - create-release:
           context:
@@ -203,22 +163,3 @@ workflows:
           filters:
             branches:
               only: main # Only the main branch
-  
-  # Rebuild the last tag
-  # Will run only for scheduled pipeline.
-  # See: https://circleci.com/docs/2.0/scheduled-pipelines
-  refresh:
-    when:
-      and:
-        - equal: [ scheduled_pipeline, << pipeline.trigger_source >> ]
-        # We could filter on trigger name here
-    jobs:
-      - build-and-push:
-          context:
-            - docker-hub-creds
-          filters:
-            branches:
-              only: main # Include main branch
-      - refresh-release:
-          context:
-            - docker-hub-creds
